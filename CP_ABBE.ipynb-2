@@ -1,0 +1,108 @@
+{
+  "nbformat": 4,
+  "nbformat_minor": 0,
+  "metadata": {
+    "colab": {
+      "provenance": []
+    },
+    "kernelspec": {
+      "name": "python3",
+      "display_name": "Python 3"
+    },
+    "language_info": {
+      "name": "python"
+    }
+  },
+  "cells": [
+    {
+      "cell_type": "code",
+      "source": [
+        "import math\n",
+        "import pandas as pd\n",
+        "import matplotlib\n",
+        "matplotlib.use(\"Agg\")\n",
+        "import matplotlib.pyplot as plt\n",
+        "\n",
+        "# ---- parameters ----\n",
+        "n, lam, s, d = 32, 128, 1000, 10\n",
+        "k = 2 * int(math.log2(n))          # k = log p = Theta(log n)  (so p > 4*beta_0)\n",
+        "m = n * k                          # m = Theta(n log p)\n",
+        "\n",
+        "# ---- conversion assumptions ----\n",
+        "OPS_PER_SEC = 1e9                  # 1 op = 1 ns  ->  ms = ops / 1e6\n",
+        "MB = 1e6\n",
+        "\n",
+        "# ---- placeholder sub-routine costs ----\n",
+        "T_ver_c  = lambda: d * m**2\n",
+        "T_open_c = lambda: s * m**2\n",
+        "T_com_c  = lambda: s * m**2\n",
+        "T_pmat   = lambda S: S * n * m     # Sample / Com^pmat / Ver^pmat / Open^pmat\n",
+        "\n",
+        "# ---- time (ops) ----\n",
+        "def time_keygen():  return T_ver_c() + n*m**2 + n*m**2           # Ver + A_x + SamplePre\n",
+        "def time_enc(S):    return T_com_c() + 3*T_pmat(S) + 3*n*m + 2*m**2\n",
+        "def time_dec(S):    return T_ver_c() + T_open_c() + 3*T_pmat(S) + 3*m**2\n",
+        "\n",
+        "# ---- space (Z_p elements / bits) ----\n",
+        "sk_elems   = 2*m\n",
+        "ct_bits    = lam + (3*m + 1)*k\n",
+        "enc_work   = m**2 + n*m + s        # streaming: no |S| term\n",
+        "dec_work   = m**2 + n*m            # streaming: no |S| term\n",
+        "to_mb = lambda elems: elems * k / 8 / MB\n",
+        "to_ms = lambda ops: ops / OPS_PER_SEC * 1e3\n",
+        "\n",
+        "Ss = [1, 4, 8, 16, 32, 64]\n",
+        "rows = [{\n",
+        "    \"|S|\": S,\n",
+        "    \"KeyGen time (ms)\": to_ms(time_keygen()),\n",
+        "    \"Enc time (ms)\":    to_ms(time_enc(S)),\n",
+        "    \"Dec time (ms)\":    to_ms(time_dec(S)),\n",
+        "    \"sk_i (MB)\":        to_mb(sk_elems),\n",
+        "    \"CT (MB)\":          ct_bits / 8 / MB,\n",
+        "    \"Enc space (MB)\":   to_mb(enc_work),\n",
+        "    \"Dec space (MB)\":   to_mb(dec_work),\n",
+        "} for S in Ss]\n",
+        "df = pd.DataFrame(rows)\n",
+        "df.to_csv(\"cpabbe_keygen_enc_dec.csv\", index=False)\n",
+        "print(f\"n={n}, k={k}, m={m}\")\n",
+        "print(df.round(5).to_string(index=False))\n",
+        "\n",
+        "# ---- graph ----\n",
+        "fig, ax = plt.subplots(1, 2, figsize=(12, 4.5))\n",
+        "for c in [\"KeyGen time (ms)\", \"Enc time (ms)\", \"Dec time (ms)\"]:\n",
+        "    ax[0].plot(Ss, df[c], \"o-\", label=c.split()[0])\n",
+        "ax[0].set(title=\"Time vs |S|\", xlabel=\"|S|\", ylabel=\"ms\", xscale=\"log\", ylim=(0, 125))\n",
+        "ax[0].set_xticks(Ss, [str(x) for x in Ss]); ax[0].legend(); ax[0].grid(alpha=.3)\n",
+        "for c in [\"sk_i (MB)\", \"CT (MB)\", \"Enc space (MB)\", \"Dec space (MB)\"]:\n",
+        "    ax[1].plot(Ss, df[c], \"o-\", label=c.replace(\" (MB)\", \"\"))\n",
+        "ax[1].set(title=\"Space vs |S| (all constant)\", xlabel=\"|S|\", ylabel=\"MB\", xscale=\"log\", yscale=\"log\")\n",
+        "ax[1].set_xticks(Ss, [str(x) for x in Ss]); ax[1].legend(); ax[1].grid(alpha=.3, which=\"both\")\n",
+        "plt.tight_layout(); plt.savefig(\"cpabbe_keygen_enc_dec.png\", dpi=150)\n"
+      ],
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "x9ypYP-HziHX",
+        "outputId": "4056d014-efe5-4540-8b62-31b4e607fe89"
+      },
+      "execution_count": null,
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "n=32, k=10, m=320\n",
+            " |S|  KeyGen time (ms)  Enc time (ms)  Dec time (ms)  sk_i (MB)  CT (MB)  Enc space (MB)  Dec space (MB)\n",
+            "   1            7.5776      102.66624      103.76192     0.0008  0.00122         0.14205          0.1408\n",
+            "   4            7.5776      102.75840      103.85408     0.0008  0.00122         0.14205          0.1408\n",
+            "   8            7.5776      102.88128      103.97696     0.0008  0.00122         0.14205          0.1408\n",
+            "  16            7.5776      103.12704      104.22272     0.0008  0.00122         0.14205          0.1408\n",
+            "  32            7.5776      103.61856      104.71424     0.0008  0.00122         0.14205          0.1408\n",
+            "  64            7.5776      104.60160      105.69728     0.0008  0.00122         0.14205          0.1408\n"
+          ]
+        }
+      ]
+    }
+  ]
+}
